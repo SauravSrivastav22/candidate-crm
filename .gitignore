@@ -1,0 +1,12 @@
+node_modules/
+dist/
+dist-mock/
+.env
+.env.local
+.env.*.local
+*.log
+test-results/
+playwright-report/
+# never commit real data
+*.csv
+!tests/fixtures/*.csv

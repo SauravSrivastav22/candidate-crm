@@ -1,0 +1,29 @@
+# Candidate CRM
+
+A small recruitment CRM for one admin: candidates, pipeline stages, jobs/clients, follow-ups, resumes, CSV export/import.
+Static React site (GitHub Pages) + Supabase (Postgres, Auth, Storage). No data is ever stored in this repository.
+
+## Run locally
+```
+npm ci
+npm run dev:mock        # fake in-memory data, login admin@example.test / any 8+ char password
+npm run dev             # real Supabase: copy .env.example to .env.local and fill in URL + anon key
+npm test
+npm run build           # -> dist/
+```
+
+## Supabase
+- One-time setup for the owner: [SETUP_SUPABASE.md](SETUP_SUPABASE.md)
+- Schema, Row Level Security and storage policies: `supabase/schema.sql` (safe to re-run)
+- Local RLS test (throwaway Docker postgres, removed afterwards): `powershell -File supabase/test/run_rls_test.ps1`
+
+## Security model
+- Only users listed in `public.app_admins` can read or write anything (RLS on every table and the `resumes` bucket).
+  Sign-ups are disabled; logged-out visitors get nothing.
+- The browser only ever gets the public anon/publishable key. The app and the build refuse a service_role / secret key.
+- Resumes are private; the app opens them with 60-second signed links.
+- CSV export neutralises spreadsheet formulas.
+
+## Deploy
+`.github/workflows/pages.yml` builds and deploys on push to `main`. Set the repo variables `SUPABASE_URL` and
+`SUPABASE_ANON_KEY`, and Settings > Pages > Source = GitHub Actions.
