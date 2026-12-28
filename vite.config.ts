@@ -9,9 +9,9 @@ function assertPublicKey(mode: string) {
   if (key.startsWith("sb_secret_")) throw new Error("VITE_SUPABASE_ANON_KEY is a SECRET key. Use the anon/publishable key.");
   const parts = key.split(".");
   if (parts.length === 3) {
-    let role = "";
-    try { role = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8")).role ?? ""; } catch { /* checked at runtime */ }
-    if (role && role !== "anon") throw new Error(`VITE_SUPABASE_ANON_KEY has role "${role}". Use the anon key.`);
+    let role = "(unreadable)";
+    try { role = String(JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8")).role ?? "(none)"); } catch { /* stays (unreadable) */ }
+    if (role !== "anon") throw new Error(`VITE_SUPABASE_ANON_KEY has role "${role}". Use the anon key.`);
   }
   for (const k of Object.keys(env)) {
     if (k.startsWith("VITE_") && /SERVICE|SECRET/i.test(k)) throw new Error(`${k} must not be a VITE_ variable (it would be public).`);

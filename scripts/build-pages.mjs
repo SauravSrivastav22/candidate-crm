@@ -45,8 +45,8 @@ for (const f of files) {
   if (/sb_secret_[A-Za-z0-9_-]{8,}/.test(text)) die(`a SECRET key shape was found in ${f}`);
   for (const m of text.matchAll(/eyJ[A-Za-z0-9_-]{5,}\.(eyJ[A-Za-z0-9_-]+)\.[A-Za-z0-9_-]+/g)) {
     let role = '';
-    try { role = JSON.parse(Buffer.from(m[1], 'base64url').toString('utf8')).role ?? ''; } catch { /* not a JWT */ }
-    if (role && role !== 'anon') die(`a "${role}" JWT was found in ${f}`);
+    try { role = String(JSON.parse(Buffer.from(m[1], 'base64url').toString('utf8')).role ?? '(none)'); } catch { role = '(unreadable)'; }
+    if (role !== 'anon') die(`a "${role}" JWT was found in ${f}`);
     jwts++;
   }
   if (text.includes(url.replace(/\/$/, ''))) configured = true;

@@ -10,8 +10,9 @@ let instance: Promise<Api> | null = null;
 export function getApi(): Promise<Api> {
   if (!instance) {
     instance = (async () => {
+      // Static check first: in a production build this is a constant false, so Rollup drops the mock chunk entirely.
+      if (import.meta.env.MODE === 'mock' || import.meta.env.VITE_DATA === 'mock') return (await import('./mockApi')).mockApi();
       const cfg = loadConfig();
-      if (cfg.mode === 'mock') return (await import('./mockApi')).mockApi();
       return (await import('./supabaseApi')).supabaseApi(cfg);
     })();
     instance.catch(() => { instance = null; });
