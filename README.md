@@ -24,6 +24,9 @@ npm run build           # -> dist/
 - Resumes are private; the app opens them with 60-second signed links.
 - CSV export neutralises spreadsheet formulas.
 
-## Deploy
-`.github/workflows/pages.yml` builds and deploys on push to `main`. Set the repo variables `SUPABASE_URL` and
-`SUPABASE_ANON_KEY`, and Settings > Pages > Source = GitHub Actions.
+## Deploy (GitHub Pages, gh-pages branch)
+1. Copy `.env.example` to `.env.production.local` (gitignored) and fill in the Project URL and the anon/publishable key.
+2. `npm run build:pages` - typechecks, builds `dist/` with base `/candidate-crm/`, adds `dist/.nojekyll`, and fails if the
+   bundle holds anything but the public anon key (no secret keys, no source maps).
+3. Publish the contents of `dist/` to the `gh-pages` branch; repository Settings > Pages > Source = Deploy from a branch,
+   branch `gh-pages`, folder `/ (root)`.
