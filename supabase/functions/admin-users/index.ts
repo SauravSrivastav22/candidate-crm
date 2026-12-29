@@ -1,7 +1,8 @@
 // Supabase Edge Function "admin-users": user management for the Candidate CRM.
 //
 // Deploy: Supabase Dashboard > Edge Functions > Deploy a new function > Via Editor, name it admin-users,
-// paste this whole file, Deploy. Keep "Verify JWT" ON (logged-out callers get 401 before this code runs).
+// paste this whole file, Deploy. Set "Verify JWT" (legacy secret) OFF: this code authenticates every caller itself
+// (no/invalid token -> 401, not an active admin -> 403), which also works with the newer JWT signing keys.
 // Supabase injects SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY into every function; nothing secret lives here.
 //
 // Only an ACTIVE ADMIN (public.app_users role 'admin', not disabled) may call it. The service role key is used

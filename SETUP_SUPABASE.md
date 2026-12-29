@@ -40,10 +40,12 @@ Never send the database password, the admin's password, or the **service_role / 
 
 ## 6. Deploy the user-management function (lets the admin add users from the website)
 1. Left menu: **Edge Functions** -> **Deploy a new function** -> **Via Editor**.
-2. Function name: `admin-users` (exactly this).
+2. **Before you click Deploy**, set the function name to `admin-users` (exactly this). The name cannot be changed later;
+   if it was deployed under another name (for example an automatic one), delete that function and deploy again with this name.
 3. Delete the sample code in the editor. Open `supabase/functions/admin-users/index.ts` (we send it to you), copy ALL of it, paste it in.
 4. Click **Deploy function**. Wait until it shows as deployed.
-5. Open the function's **Details** / **Settings**: **Verify JWT** (`Enforce JWT verification`) must be **ON**. Leave it on.
+5. Open the function's **Details** / **Settings**: set **Verify JWT** (on newer screens: "Verify JWT with legacy secret") to **OFF**.
+   The function checks every caller itself (signed-in active admin only; everyone else gets 401 or 403).
    Nothing else to set: Supabase gives the function its own keys automatically. Never paste a key into the code.
 
 ## 7. Send us the two values
