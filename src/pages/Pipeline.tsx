@@ -35,6 +35,7 @@ export function Pipeline() {
   const drop = (stage: Stage) => (e: DragEvent) => {
     e.preventDefault();
     setOver(null);
+    document.documentElement.classList.remove('dragging-any');
     const id = e.dataTransfer.getData('text/x-candidate');
     if (id) void move(id, stage);
   };
@@ -78,6 +79,14 @@ export function Pipeline() {
                   onDragStart={(e) => {
                     e.dataTransfer.setData('text/x-candidate', c.id);
                     e.dataTransfer.effectAllowed = 'move';
+                    const el = e.currentTarget;
+                    // After the browser takes its drag image: lift the card in 3D and flatten pointer tilt.
+                    requestAnimationFrame(() => el.classList.add('dragging'));
+                    document.documentElement.classList.add('dragging-any');
+                  }}
+                  onDragEnd={(e) => {
+                    e.currentTarget.classList.remove('dragging');
+                    document.documentElement.classList.remove('dragging-any');
                   }}
                   data-testid="kcard"
                   data-id={c.id}

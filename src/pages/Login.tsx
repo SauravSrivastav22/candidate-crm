@@ -3,6 +3,8 @@ import { useState, type FormEvent } from 'react';
 import { api } from '../components/apiClient';
 import { navigate } from '../components/router';
 import { ErrorBox, errText } from '../components/ui';
+import { Hero3D } from '../components/Hero3D';
+import { ThemeToggle } from '../components/ThemeToggle';
 
 export function Login({ onSignedIn }: { onSignedIn: (email: string) => void }) {
   const [email, setEmail] = useState('');
@@ -32,7 +34,9 @@ export function Login({ onSignedIn }: { onSignedIn: (email: string) => void }) {
   };
 
   return (
-    <div className="center-screen">
+    <div className="center-screen login-screen">
+      <ThemeToggle className="corner" />
+      <Hero3D className="hero-login" />
       <form className="card login" onSubmit={submit} noValidate data-testid="login-form">
         <h1>Candidate CRM</h1>
         <p className="muted">Sign in to continue.</p>

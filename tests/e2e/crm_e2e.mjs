@@ -67,6 +67,8 @@ try {
     const P = `[${prof.name}]`
     const phone = prof.name === 'phone'
     const ctx = await browser.newContext({ ...prof.opts, acceptDownloads: true })
+    // THEME=dark|light presets the saved theme before the app loads (unset = the app default)
+    if (process.env.THEME) await ctx.addInitScript((t) => { try { localStorage.setItem('crm-theme', t) } catch {} }, process.env.THEME)
     const page = await ctx.newPage()
     const errors = [], external = [], dialogs = [], loaded = []
     ctx.on('request', (r) => loaded.push(r.url()))
@@ -85,7 +87,8 @@ try {
     // ---------------------------------------------------------------- 1. logged out
     await page.goto(BASE + '#/candidates')
     await tid('login-form').waitFor({ timeout: 15000 })
-    check(`${P} logged out: deep link goes to the login page`, (await page.evaluate(() => location.hash)) === '#/login')
+    if (process.env.THEME) check(`${P} theme applied: ${process.env.THEME}`, (await page.evaluate(() => document.documentElement.dataset.theme)) === process.env.THEME)
+    check(`${P} logged out: deep link goes to the login page`,(await page.evaluate(() => location.hash)) === '#/login')
     check(`${P} logged out: no app data or nav`, (await page.locator('.topnav, .bottomnav, [data-testid=candidate-row]').count()) === 0)
     check(`${P} no sign-up / register on the login page`, !/sign ?up|register|create (an )?account/i.test(await page.locator('body').innerText()))
     if (phone) {
@@ -403,7 +406,8 @@ try {
     await page.waitForTimeout(400)
     check(`${P} recruiter: #/users redirects away, no user list`, (await tid('user-list').count()) === 0 && (await page.evaluate(() => location.hash)) !== '#/users')
     await nav('Candidates')
-    check(`${P} recruiter can work with candidates`, (await tid('candidate-row').count()) > 0 && (await tid('add-candidate').isVisible()))
+    const recRows = await tid('candidate-row').first().waitFor({ timeout: 5000 }).then(() => true, () => false)
+    check(`${P} recruiter can work with candidates`, recRows && (await tid('add-candidate').isVisible()), `rows=${await tid('candidate-row').count()}`)
     await (phone ? tid('account-link') : tid('account-email')).click()
     await tid('change-password-form').waitFor()
     await tid('new-password').fill('short'); await tid('repeat-password').fill('short'); await tid('change-password').click()

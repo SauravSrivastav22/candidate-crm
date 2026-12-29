@@ -318,3 +318,35 @@ describe('access gate (resolveAuth)', () => {
     fake.api = null;
   });
 });
+
+// ---------------------------------------------------------------- CRM-3D (visual helpers)
+import { storedTheme, tiltFor, THEME_KEY } from '../../src/components/fx';
+import { hexA, links, spherePoints } from '../../src/components/globe';
+
+describe('CRM-3D helpers', () => {
+  it('storedTheme: only "light" switches; default dark; storage errors are safe', () => {
+    expect(storedTheme({ getItem: (k) => (k === THEME_KEY ? 'light' : null) })).toBe('light');
+    expect(storedTheme({ getItem: () => 'dark' })).toBe('dark');
+    expect(storedTheme({ getItem: () => '<script>' })).toBe('dark');
+    expect(storedTheme({ getItem: () => null })).toBe('dark');
+    expect(storedTheme(null)).toBe('dark');
+    expect(storedTheme({ getItem: () => { throw new Error('blocked'); } })).toBe('dark');
+  });
+  it('tiltFor: centre is flat, corners hit the max, clamped outside', () => {
+    const box = { left: 100, top: 100, width: 200, height: 100 };
+    expect(tiltFor(200, 150, box)).toEqual({ rx: 0, ry: 0 });
+    expect(tiltFor(300, 100, box)).toEqual({ rx: 6, ry: 6 });
+    expect(tiltFor(100, 200, box)).toEqual({ rx: -6, ry: -6 });
+    expect(tiltFor(9999, -9999, box, 2)).toEqual({ rx: 2, ry: 2 });
+  });
+  it('globe: points on the unit sphere, links are short, colours', () => {
+    const pts = spherePoints(90);
+    expect(pts).toHaveLength(90);
+    for (const [x, y, z] of pts) expect(Math.abs(Math.hypot(x, y, z) - 1)).toBeLessThan(1e-9);
+    const e = links(pts, 0.42);
+    expect(e.length).toBeGreaterThan(90);
+    expect(e.length).toBeLessThan(600);
+    expect(hexA('#22d3ee', 0.5)).toBe('rgba(34, 211, 238, 0.5)');
+    expect(hexA('red', 0.5)).toBe('red');
+  });
+});

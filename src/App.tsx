@@ -16,6 +16,30 @@ import { ImportCsv } from './pages/ImportCsv';
 import { Users } from './pages/Users';
 import { Account } from './pages/Account';
 import { ROLE_LABEL, type Role } from './lib/types';
+import { ThemeToggle } from './components/ThemeToggle';
+
+/** Fixed background layer: aurora gradient + perspective grid (pure CSS; still under reduced motion). */
+function BgFx() {
+  return (
+    <div className="bg-fx" aria-hidden="true">
+      <div className="bg-aurora" />
+      <div className="bg-grid" />
+    </div>
+  );
+}
+
+/** Replays a short 3D enter animation when the page changes (no remount, so page state is untouched). */
+function usePageEnter(key: string) {
+  const ref = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.classList.remove('page-enter');
+    void el.offsetWidth;
+    el.classList.add('page-enter');
+  }, [key]);
+  return ref;
+}
 import type { Route } from './components/util';
 
 const NAV: { to: string; label: string; icon: string; match: Route['name'][] }[] = [
@@ -76,6 +100,7 @@ export function App() {
   }, [check]);
 
   const isAdmin = auth.state === 'in' && auth.role === 'admin';
+  const mainRef = usePageEnter(route.name);
 
   // Signed out: only the login page. Signed in: never the login page. Users page: admins only.
   useEffect(() => {
@@ -96,6 +121,7 @@ export function App() {
   if (auth.state === 'checking') {
     return (
       <div className="center-screen">
+        <BgFx />
         <Spinner />
       </div>
     );
@@ -103,6 +129,7 @@ export function App() {
   if (auth.state === 'config') {
     return (
       <div className="center-screen">
+        <BgFx />
         <div className="card login" role="alert" data-testid="config-error">
           <h1>Candidate CRM</h1>
           <p>{auth.msg}</p>
@@ -111,10 +138,18 @@ export function App() {
       </div>
     );
   }
-  if (auth.state === 'out') return <Login onSignedIn={() => void check()} />;
+  if (auth.state === 'out')
+    return (
+      <>
+        <BgFx />
+        <Login onSignedIn={() => void check()} />
+      </>
+    );
   if (auth.state === 'noaccess') {
     return (
       <div className="center-screen">
+        <BgFx />
+        <ThemeToggle className="corner" />
         <div className="card login" role="alert" data-testid="no-access">
           <h1>No access</h1>
           <p>Your account has no access to this CRM. Ask the admin.</p>
@@ -154,8 +189,10 @@ export function App() {
 
   return (
     <div className="app">
+      <BgFx />
       <header className="topbar">
         <Link to="/" className="brand">
+          <span className="brand-mark" aria-hidden="true" />
           Candidate CRM
         </Link>
         <nav className="topnav" aria-label="Main">
@@ -168,6 +205,7 @@ export function App() {
           <span className="badge role-badge" data-testid="my-role" data-role={auth.role}>
             {ROLE_LABEL[auth.role]}
           </span>
+          <ThemeToggle />
           <Link to="/account" className="btn small ghost account-link" data-testid="account-link" aria-label="My account">
             Account
           </Link>
@@ -176,7 +214,7 @@ export function App() {
           </button>
         </div>
       </header>
-      <main className="main">
+      <main className="main" ref={mainRef}>
         <Page route={route} isAdmin={isAdmin} />
       </main>
       <nav className="bottomnav" aria-label="Main" style={{ gridTemplateColumns: `repeat(${nav.length}, 1fr)` }}>

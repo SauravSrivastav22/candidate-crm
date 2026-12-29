@@ -4,6 +4,7 @@ import { STAGES, STAGE_LABEL } from '../lib/types';
 import { Link } from '../components/router';
 import { DueDate, Empty, ErrorBox, PageHead, Spinner, StageBadge, useLoad } from '../components/ui';
 import { dueState, fmtDate, todayStr } from '../components/util';
+import { Hero3D } from '../components/Hero3D';
 
 export function Dashboard() {
   const today = todayStr();
@@ -15,6 +16,23 @@ export function Dashboard() {
 
   return (
     <>
+      <div className="dash-hero">
+        <Hero3D className="hero-dash" />
+        <div className="dash-hero-text">
+          <span className="eyebrow">Pipeline at a glance</span>
+          <b className="dash-hero-num">{data.total}</b>
+          <span className="muted small">
+            {data.total === 1 ? 'candidate' : 'candidates'} · {data.openJobs} open {data.openJobs === 1 ? 'job' : 'jobs'}
+          </span>
+        </div>
+        {data.total > 0 && (
+          <div className="spectrum" aria-hidden="true">
+            {STAGES.filter((s) => (data.stageCounts[s] ?? 0) > 0).map((s) => (
+              <span key={s} className={`st-${s}`} style={{ flexGrow: data.stageCounts[s] ?? 0 }} title={STAGE_LABEL[s]} />
+            ))}
+          </div>
+        )}
+      </div>
       <PageHead title="Dashboard">
         <Link to="/candidates/new" className="btn primary" data-testid="dash-add">
           + Add candidate
