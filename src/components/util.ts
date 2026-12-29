@@ -1,6 +1,6 @@
 // Pure UI helpers (unit-tested in tests/ui.test.ts). No data access here.
 import { todayLocal } from '../lib/logic';
-import { RESUME_MAX_BYTES, RESUME_TYPES, STAGES, type CandidateFilter, type Stage } from '../lib/types';
+import { PASSWORD_MIN, RESUME_MAX_BYTES, RESUME_TYPES, STAGES, type CandidateFilter, type Stage } from '../lib/types';
 
 // ---------------------------------------------------------------- routes
 export type Route =
@@ -15,6 +15,8 @@ export type Route =
   | { name: 'job-new' }
   | { name: 'followups' }
   | { name: 'import' }
+  | { name: 'users' }
+  | { name: 'account' }
   | { name: 'notfound' };
 
 const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
@@ -47,6 +49,8 @@ export function parseRoute(hash: string): Route {
     case 'pipeline':
     case 'followups':
     case 'import':
+    case 'users':
+    case 'account':
       return b === undefined ? { name: a } : { name: 'notfound' };
     default:
       return { name: 'notfound' };
@@ -209,3 +213,37 @@ export const initials = (name: string) =>
     .slice(0, 2)
     .map((w) => w[0]!.toUpperCase())
     .join('') || '?';
+
+// ---------------------------------------------------------------- passwords (CRM-USERS)
+// No look-alike characters (0/O, 1/l/I) so a temp password can be read out or typed from a phone.
+const PW_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!@#%*-_+=?';
+
+type RandomSource = Pick<Crypto, 'getRandomValues'>;
+
+/** A random temp password from crypto.getRandomValues (rejection sampling: no modulo bias). */
+export function genPassword(len = 16, rnd: RandomSource = globalThis.crypto): string {
+  const n = PW_ALPHABET.length;
+  const limit = 256 - (256 % n);
+  let out = '';
+  const buf = new Uint8Array(len * 2);
+  while (out.length < len) {
+    rnd.getRandomValues(buf);
+    for (const b of buf) {
+      if (b < limit) out += PW_ALPHABET[b % n];
+      if (out.length === len) break;
+    }
+  }
+  return out;
+}
+
+/** New-password form check: null when fine, else a message. */
+export function checkNewPassword(pw: string, repeat?: string): string | null {
+  if (pw.length < PASSWORD_MIN) return `Use at least ${PASSWORD_MIN} characters.`;
+  if (pw.length > 72) return 'Use 72 characters or fewer.';
+  if (pw.trim() !== pw) return 'The password must not start or end with a space.';
+  if (repeat !== undefined && pw !== repeat) return 'The two passwords do not match.';
+  return null;
+}
+
+/** "a@b.co" check for the Add user form (required). */
+export const validUserEmail = (v: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim()) && v.trim().length <= 254;

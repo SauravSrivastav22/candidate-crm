@@ -4,7 +4,7 @@ import type { AppConfig } from './config';
 import { parseImport, toCsv } from './csv';
 import { allSkillsFrom, applyFilter, checkResume, cleanCandidate, cleanJob, dashboardFrom, randomId, safeFileName, todayLocal } from './logic';
 import {
-  ApiError, type Api, type Candidate, type CandidateFilter, type CandidateJob, type CandidateJobWithCandidate,
+  ApiError, PASSWORD_MIN, type Api, type AppUser, type Role, type Candidate, type CandidateFilter, type CandidateJob, type CandidateJobWithCandidate,
   type CandidateJobWithJob, type Job, type Stage,
 } from './types';
 
@@ -46,6 +46,25 @@ export function supabaseApi(cfg: AppConfig, client?: SupabaseClient): Api {
     return data as T;
   }
 
+  /** Call the admin-users Edge Function. Its error bodies are { error: "<safe message>" }. */
+  async function admin<T>(body: Record<string, unknown>): Promise<T> {
+    const { data, error } = await sb.functions.invoke('admin-users', { body });
+    if (error) {
+      let msg = '';
+      let status = 0;
+      try {
+        const res = (error as { context?: Response }).context;
+        status = res?.status ?? 0;
+        const j = res ? await res.json() : null;
+        msg = typeof j?.error === 'string' ? j.error : '';
+      } catch { /* not JSON */ }
+      if (status === 401) throw new ApiError('Your session has ended or you are not allowed to do this. Please sign in again.');
+      if (msg) throw new ApiError(msg.slice(0, 200));
+      fail(error, 'Could not reach the user service. Try again in a minute.');
+    }
+    return data as T;
+  }
+
   async function linkedIds(jobId: string): Promise<Set<string>> {
     const { data, error } = await sb.from('candidate_jobs').select('candidate_id').eq('job_id', jobId);
     if (error) fail(error, 'Could not load job links.');
@@ -69,6 +88,34 @@ export function supabaseApi(cfg: AppConfig, client?: SupabaseClient): Api {
       const { data } = sb.auth.onAuthStateChange((_ev, s) => cb(!!s));
       return () => data.subscription.unsubscribe();
     },
+
+    async me() {
+      const { data } = await sb.auth.getSession();
+      const u = data.session?.user;
+      if (!u) return null;
+      const { data: role, error } = await sb.rpc('my_role');
+      if (error) fail(error, 'Could not check your access.');
+      return { id: u.id, email: u.email ?? '', role: role === 'admin' || role === 'recruiter' ? (role as Role) : null };
+    },
+    async changeMyPassword(pw) {
+      if (pw.length < PASSWORD_MIN) throw new ApiError(`Password must be at least ${PASSWORD_MIN} characters.`);
+      if (pw.length > 72) throw new ApiError('Password must be at most 72 characters.');
+      const { error } = await sb.auth.updateUser({ password: pw });
+      if (error) {
+        if (/different from the old|same/i.test(error.message ?? '')) throw new ApiError('The new password must be different from the old one.');
+        if (/weak|password/i.test(error.message ?? '')) throw new ApiError('That password is not allowed. Try a longer one.');
+        fail(error, 'Could not change the password.');
+      }
+    },
+
+    async listUsers() { return (await admin<{ users: AppUser[] }>({ action: 'list' })).users; },
+    async createUser(email, tempPassword, role) {
+      return (await admin<{ user: AppUser }>({ action: 'create', email, password: tempPassword, role })).user;
+    },
+    async setUserRole(userId, role) { return (await admin<{ user: AppUser }>({ action: 'set_role', userId, role })).user; },
+    async resetUserPassword(userId, tempPassword) { await admin({ action: 'reset_password', userId, password: tempPassword }); },
+    async setUserDisabled(userId, disabled) { return (await admin<{ user: AppUser }>({ action: 'set_disabled', userId, disabled })).user; },
+    async removeUser(userId) { await admin({ action: 'remove', userId }); },
 
     async listCandidates(f: CandidateFilter = {}) {
       const rows = await all<Candidate>('candidates');

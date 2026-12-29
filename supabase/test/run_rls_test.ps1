@@ -12,11 +12,20 @@ try {
         Start-Sleep -Milliseconds 500
     }
     Start-Sleep -Seconds 1
-    foreach ($f in @("$here\stub_supabase.sql", "$here\..\schema.sql", "$here\..\schema.sql", "$here\test_rls.sql")) {
-        Write-Host "--- $(Split-Path -Leaf $f)"
-        $ErrorActionPreference = 'Continue'  # psql NOTICEs go to stderr; the exit code decides
-        Get-Content -Raw $f | docker exec -i $name psql -X -q -v ON_ERROR_STOP=1 -U postgres -d postgres 2>&1 | ForEach-Object { "$_" }
-        if ($LASTEXITCODE -ne 0) { throw "failed in $f" }
+    $ErrorActionPreference = 'Continue'  # psql NOTICEs go to stderr; the exit code decides
+    docker exec $name createdb -U postgres upgrade 2>&1 | Out-Null
+    $scenarios = @(
+        # A: fresh install (schema run twice = idempotent), then every access rule
+        @{ db = 'postgres'; files = @("$here\stub_supabase.sql", "$here\..\schema.sql", "$here\..\schema.sql", "$here\test_rls.sql") },
+        # B: in-place upgrade from the first released schema
+        @{ db = 'upgrade'; files = @("$here\stub_supabase.sql", "$here\schema_v1.sql", "$here\upgrade_seed.sql", "$here\..\schema.sql", "$here\upgrade_check.sql") }
+    )
+    foreach ($sc in $scenarios) {
+        foreach ($f in $sc.files) {
+            Write-Host "--- [$($sc.db)] $(Split-Path -Leaf $f)"
+            Get-Content -Raw $f | docker exec -i $name psql -X -q -v ON_ERROR_STOP=1 -U postgres -d $sc.db 2>&1 | ForEach-Object { "$_" }
+            if ($LASTEXITCODE -ne 0) { throw "failed in [$($sc.db)] $f" }
+        }
     }
     $code = 0
 }

@@ -267,3 +267,56 @@ input[type="checkbox"] { width: auto; min-height: 0; }
 @media (max-width: 639.98px) {
   textarea.mono { font-size: 16px; }
 }
+
+/* ---------- CRM-USERS: users list (cards on phones), dialogs, account */
+.role-badge { background: var(--accent-soft); color: var(--accent); }
+.who .role-badge { display: none; }
+.who-email { text-decoration: none; }
+.add-user-bar { margin-bottom: 12px; }
+.ulist { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
+.urow {
+  display: grid; grid-template-columns: 1fr auto; gap: 6px 10px; align-items: center;
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px;
+  grid-template-areas: "email status" "role role" "created last" "actions actions";
+}
+.urow.is-disabled { background: #fafafa; }
+.urow.is-disabled .u-email { color: var(--muted); }
+.uhead { display: none; }
+.u-email { grid-area: email; font-weight: 600; overflow-wrap: anywhere; }
+.u-role { grid-area: role; }
+.u-status { grid-area: status; }
+.u-created { grid-area: created; }
+.u-last { grid-area: last; justify-self: end; }
+.u-actions { grid-area: actions; display: flex; flex-wrap: wrap; gap: 6px; }
+.badge.u-on { background: #e7f6ec; color: var(--ok); }
+.badge.u-off { background: var(--danger-soft); color: var(--danger); }
+.pw-input { font-family: ui-monospace, Consolas, monospace; }
+.overlay { position: fixed; inset: 0; z-index: 30; background: rgba(15, 20, 35, .45); display: grid; place-items: center; padding: 16px; }
+.dialog { width: 100%; max-width: 460px; margin: 0; outline: none; box-shadow: 0 12px 40px rgba(0,0,0,.25); }
+.pw-show { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0; }
+.pw-show code { font-size: 18px; padding: 8px 10px; letter-spacing: .04em; user-select: all; overflow-wrap: anywhere; }
+.alert.ok { background: #e7f6ec; color: var(--ok); border: 1px solid #b7e2c4; }
+
+@media (min-width: 640px) {
+  .who .role-badge { display: inline-block; }
+  .ulist { gap: 0; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+  .urow {
+    grid-template-columns: 1.6fr 140px 100px 110px 120px 1.6fr;
+    grid-template-areas: "email role status created last actions";
+    border: 0; border-bottom: 1px solid var(--line); border-radius: 0; padding: 10px 14px;
+  }
+  .urow:last-child { border-bottom: 0; }
+  .uhead { display: grid; background: #fafbfd; font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; }
+  .uhead > span:nth-child(1) { grid-area: email; }
+  .uhead > span:nth-child(2) { grid-area: role; }
+  .uhead > span:nth-child(3) { grid-area: status; }
+  .uhead > span:nth-child(4) { grid-area: created; }
+  .uhead > span:nth-child(5) { grid-area: last; }
+  .uhead > span:nth-child(6) { grid-area: actions; }
+  .u-last { justify-self: start; }
+  .u-k { display: none; }
+  .u-actions { justify-content: flex-end; }
+}
+@media (min-width: 960px) {
+  .account-link { display: none; }
+}

@@ -1,8 +1,9 @@
 // Echo's UI unit tests: routes, filters, dates, resume checks, skills, form validation, grouping.
 import { describe, expect, it, vi } from 'vitest';
 
-// The pages import the api client; keep the real Api out of unit tests.
-vi.mock('../../src/lib/api', () => ({ getApi: () => Promise.reject(new Error('no api in unit tests')) }));
+// The pages import the api client; keep the real Api out of unit tests. A test may plug in a fake via fake.api.
+const fake = vi.hoisted(() => ({ api: null as unknown }));
+vi.mock('../../src/lib/api', () => ({ getApi: () => (fake.api ? Promise.resolve(fake.api) : Promise.reject(new Error('no api in unit tests'))) }));
 
 import {
   checkResume, cleanSkills, csvFilename, dueState, filterIsEmpty, filterToQuery, fmtDate, initials, parseNum, parseRoute,
@@ -229,5 +230,91 @@ describe('session ended', () => {
       if (had) g.window = prev;
       else delete g.window;
     }
+  });
+});
+
+// ---------------------------------------------------------------- CRM-USERS
+import { checkNewPassword, genPassword, validUserEmail } from '../../src/components/util';
+import { lastSignIn, sortUsers } from '../../src/pages/Users';
+import { resolveAuth } from '../../src/App';
+import { ConfigError } from '../../src/lib/config';
+import type { AppUser } from '../../src/lib/types';
+
+describe('users: routes and helpers', () => {
+  it('routes', () => {
+    expect(parseRoute('#/users')).toEqual({ name: 'users' });
+    expect(parseRoute('#/account')).toEqual({ name: 'account' });
+    expect(parseRoute('#/users/x').name).toBe('notfound');
+  });
+  it('genPassword: 16 chars from the safe alphabet, uses getRandomValues, no look-alikes', () => {
+    const calls: number[] = [];
+    const rnd = { getRandomValues<T extends ArrayBufferView>(a: T): T { calls.push(a.byteLength); return globalThis.crypto.getRandomValues(a); } };
+    const pw = genPassword(16, rnd);
+    expect(pw).toHaveLength(16);
+    expect(calls.length).toBeGreaterThan(0);
+    expect(pw).toMatch(/^[A-HJ-NP-Za-km-z2-9!@#%*\-_+=?]{16}$/);
+    expect(pw).not.toMatch(/[0O1lI]/);
+    const many = new Set(Array.from({ length: 50 }, () => genPassword()));
+    expect(many.size).toBe(50);
+  });
+  it('genPassword rejects biased bytes (>= limit) instead of wrapping', () => {
+    // 66-char alphabet: limit = 256 - (256 % 66) = 198. Bytes >= 198 must be skipped.
+    let first = true;
+    const rnd = { getRandomValues<T extends ArrayBufferView>(a: T): T {
+      const u = a as unknown as Uint8Array;
+      u.fill(first ? 255 : 0);
+      first = false;
+      return a;
+    } };
+    expect(genPassword(4, rnd)).toBe('AAAA');
+  });
+  it('checkNewPassword', () => {
+    expect(checkNewPassword('short')).toMatch(/at least 10/);
+    expect(checkNewPassword('long-enough-1')).toBeNull();
+    expect(checkNewPassword(' padded-pass ')).toMatch(/space/);
+    expect(checkNewPassword('long-enough-1', 'long-enough-2')).toMatch(/do not match/);
+    expect(checkNewPassword('x'.repeat(73))).toMatch(/72/);
+  });
+  it('validUserEmail', () => {
+    expect(validUserEmail('a@b.co')).toBe(true);
+    expect(validUserEmail('')).toBe(false);
+    expect(validUserEmail('no-at.example')).toBe(false);
+  });
+  it('sortUsers: admins first, then email', () => {
+    const u = (email: string, role: AppUser['role']) => ({ id: email, email, role, disabled: false, created_at: '', last_sign_in_at: null }) as AppUser;
+    expect(sortUsers([u('z@x.io', 'recruiter'), u('b@x.io', 'admin'), u('a@x.io', 'recruiter')]).map((x) => x.email)).toEqual(['b@x.io', 'a@x.io', 'z@x.io']);
+  });
+  it('lastSignIn', () => {
+    expect(lastSignIn({ last_sign_in_at: null })).toBe('never');
+    expect(lastSignIn({ last_sign_in_at: '2026-12-28' })).toBe('28 Dec 2026');
+  });
+});
+
+describe('access gate (resolveAuth)', () => {
+  const api = (session: unknown, me: unknown) => ({ session: async () => session, me: async () => me });
+  it('signed out', async () => {
+    fake.api = api(null, null);
+    expect(await resolveAuth()).toEqual({ state: 'out' });
+  });
+  it('admin and recruiter', async () => {
+    fake.api = api({ email: 'a@x.io' }, { id: '1', email: 'a@x.io', role: 'admin' });
+    expect(await resolveAuth()).toEqual({ state: 'in', email: 'a@x.io', role: 'admin' });
+    fake.api = api({ email: 'r@x.io' }, { id: '2', email: 'r@x.io', role: 'recruiter' });
+    expect(await resolveAuth()).toEqual({ state: 'in', email: 'r@x.io', role: 'recruiter' });
+  });
+  it('signed in but no role (not listed / disabled) -> noaccess', async () => {
+    fake.api = api({ email: 'd@x.io' }, { id: '3', email: 'd@x.io', role: null });
+    expect(await resolveAuth()).toEqual({ state: 'noaccess', email: 'd@x.io' });
+  });
+  it('me() null after a session -> out', async () => {
+    fake.api = api({ email: 'a@x.io' }, null);
+    expect(await resolveAuth()).toEqual({ state: 'out' });
+  });
+  it('ConfigError -> config; any other error -> out', async () => {
+    fake.api = { session: async () => { throw new ConfigError('Setup incomplete: x'); }, me: async () => null };
+    expect(await resolveAuth()).toEqual({ state: 'config', msg: 'Setup incomplete: x' });
+    fake.api = { session: async () => ({ email: 'a@x.io' }), me: async () => { throw new Error('network'); } };
+    expect(await resolveAuth()).toEqual({ state: 'out' });
+    fake.api = null;
   });
 });

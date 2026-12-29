@@ -3,16 +3,23 @@
 import { parseImport, toCsv } from './csv';
 import { allSkillsFrom, applyFilter, checkResume, cleanCandidate, cleanJob, dashboardFrom, randomId, safeFileName, todayLocal } from './logic';
 import {
-  ApiError, type Api, type Candidate, type CandidateInput, type CandidateJob, type Job, type JobInput, type Stage,
+  ApiError, PASSWORD_MIN, ROLES, type Api, type AppUser, type Candidate, type CandidateInput, type CandidateJob, type Job, type JobInput,
+  type Role, type Stage,
 } from './types';
 
 export const MOCK_EMAIL = 'admin@example.test';
+export const MOCK_RECRUITER = 'recruiter@example.test';
+export const MOCK_DISABLED = 'disabled@example.test';
+
+/** Mock user: seeded users accept any 8+ char password; users created in the mock need the password they were given. */
+interface MockUser extends AppUser { password: string | null }
 
 interface Store {
   candidates: Candidate[];
   jobs: Job[];
   links: CandidateJob[];
   files: Map<string, Blob>;
+  users: MockUser[];
 }
 
 function addDays(base: string, n: number): string {
@@ -22,10 +29,17 @@ function addDays(base: string, n: number): string {
 }
 
 export function seedStore(today = todayLocal(), seed = true): Store {
-  const s: Store = { candidates: [], jobs: [], links: [], files: new Map() };
-  if (!seed) return s;
   const t0 = Date.parse(today + 'T09:00:00Z');
   const iso = (minsAgo: number) => new Date(t0 - minsAgo * 60000).toISOString();
+  const u = (n: number, email: string, role: Role, disabled: boolean, signedInAgo: number | null): MockUser => ({
+    id: `u0000000-0000-4000-8000-00000000000${n}`, email, role, disabled, created_at: iso(5000 - n),
+    last_sign_in_at: signedInAgo === null ? null : iso(signedInAgo), password: null,
+  });
+  // users always exist (even unseeded), so the mock can sign in
+  const s: Store = { candidates: [], jobs: [], links: [], files: new Map(), users: [
+    u(1, MOCK_EMAIL, 'admin', false, 10), u(2, MOCK_RECRUITER, 'recruiter', false, 120), u(3, MOCK_DISABLED, 'recruiter', true, null),
+  ] };
+  if (!seed) return s;
   const people: [string, string, string[], number, Stage, number | null][] = [
     ['Test Aarav Demo', 'Pune', ['React', 'TypeScript'], 3, 'new', 0],
     ['Test Bina Sample', 'Bengaluru', ['Java', 'Spring'], 6.5, 'screening', -2],
@@ -58,14 +72,30 @@ export function seedStore(today = todayLocal(), seed = true): Store {
 
 export function mockApi(opts: { store?: Store; signedIn?: boolean } = {}): Api {
   const st = opts.store ?? seedStore();
-  let signedIn = opts.signedIn ?? false;
+  // signedIn: true = signed in as the seeded admin (kept for older tests)
+  let current: string | null = opts.signedIn ? (st.users.find((x) => x.email === MOCK_EMAIL)?.id ?? null) : null;
   const listeners = new Set<(s: boolean) => void>();
   const now = () => new Date().toISOString();
   const clone = <T>(x: T): T => structuredClone(x);
-  const need = () => { if (!signedIn) throw new ApiError('Your session has ended or you are not allowed to do this. Please sign in again.'); };
+  const SESSION_ENDED = 'Your session has ended or you are not allowed to do this. Please sign in again.';
+  const meUser = () => st.users.find((x) => x.id === current) ?? null;
+  // like RLS: data needs an active listed user
+  const need = () => { const m = meUser(); if (!m || m.disabled) throw new ApiError(SESSION_ENDED); };
+  const needAdmin = () => { need(); if (meUser()?.role !== 'admin') throw new ApiError('Only an admin can manage users.'); };
+  const findU = (id: string) => { const x = st.users.find((y) => y.id === id); if (!x) throw new ApiError('User not found.'); return x; };
+  const pub = (x: MockUser): AppUser => { const { password: _pw, ...rest } = x; void _pw; return clone(rest); };
+  const checkPw = (p: string) => {
+    if (p.length < PASSWORD_MIN) throw new ApiError(`Password must be at least ${PASSWORD_MIN} characters.`);
+    if (p.length > 72) throw new ApiError('Password must be at most 72 characters.');
+  };
+  const keepAnAdmin = (target: MockUser, after: { role: Role; disabled: boolean } | null) => {
+    if (target.role !== 'admin' || target.disabled || (after && after.role === 'admin' && !after.disabled)) return;
+    if (!st.users.some((y) => y.role === 'admin' && !y.disabled && y.id !== target.id)) throw new ApiError('At least one active admin must remain.');
+  };
+  const notSelf = (id: string, what: string) => { if (id === current) throw new ApiError(`You cannot ${what} your own account.`); };
   const findC = (id: string) => st.candidates.find((c) => c.id === id);
   const findJ = (id: string) => st.jobs.find((j) => j.id === id);
-  const setAuth = (v: boolean) => { signedIn = v; listeners.forEach((l) => l(v)); };
+  const setAuth = (id: string | null) => { current = id; listeners.forEach((l) => l(id !== null)); };
 
   function insertCandidate(input: CandidateInput & { full_name: string }): Candidate {
     const c = cleanCandidate(input, true);
@@ -81,13 +111,71 @@ export function mockApi(opts: { store?: Store; signedIn?: boolean } = {}): Api {
   }
 
   const api: Api = {
-    async session() { return signedIn ? { email: MOCK_EMAIL } : null; },
+    async session() { const m = meUser(); return m ? { email: m.email } : null; },
     async signIn(email, password) {
-      if (email.trim().toLowerCase() !== MOCK_EMAIL || password.length < 8) throw new ApiError('Wrong email or password.');
-      setAuth(true);
+      const m = st.users.find((x) => x.email === email.trim().toLowerCase());
+      // NOTE: on the real project a disabled (banned) user cannot sign in; the mock lets the seeded disabled user in
+      // on purpose, to show the state 'disabled while already signed in' (me().role === null -> No access card).
+      const ok = m && (m.password === null ? password.length >= 8 : password === m.password);
+      if (!m || !ok) throw new ApiError('Wrong email or password.');
+      m.last_sign_in_at = now();
+      setAuth(m.id);
     },
-    async signOut() { setAuth(false); },
+    async signOut() { setAuth(null); },
     onAuthChange(cb) { listeners.add(cb); return () => listeners.delete(cb); },
+    async me() {
+      const m = meUser();
+      if (!m) return null;
+      return { id: m.id, email: m.email, role: m.disabled ? null : m.role };
+    },
+    async changeMyPassword(pw) {
+      const m = meUser();
+      if (!m) throw new ApiError(SESSION_ENDED);
+      checkPw(pw);
+      m.password = pw;
+    },
+
+    async listUsers() { needAdmin(); return st.users.map(pub).sort((a, b) => a.email.localeCompare(b.email)); },
+    async createUser(email, tempPassword, role) {
+      needAdmin();
+      const e = email.trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e) || e.length > 200) throw new ApiError('Please enter a valid email address.');
+      checkPw(tempPassword);
+      if (!ROLES.includes(role)) throw new ApiError('Role must be admin or recruiter.');
+      if (st.users.some((x) => x.email === e)) throw new ApiError('A user with this email already exists.');
+      const x: MockUser = { id: randomId(), email: e, role, disabled: false, created_at: now(), last_sign_in_at: null, password: tempPassword };
+      st.users.push(x);
+      return pub(x);
+    },
+    async setUserRole(userId, role) {
+      needAdmin();
+      if (!ROLES.includes(role)) throw new ApiError('Role must be admin or recruiter.');
+      notSelf(userId, 'change the role of');
+      const x = findU(userId);
+      keepAnAdmin(x, { role, disabled: x.disabled });
+      x.role = role;
+      return pub(x);
+    },
+    async resetUserPassword(userId, tempPassword) {
+      needAdmin();
+      checkPw(tempPassword);
+      findU(userId).password = tempPassword;
+    },
+    async setUserDisabled(userId, disabled) {
+      needAdmin();
+      notSelf(userId, disabled ? 'disable' : 'enable');
+      const x = findU(userId);
+      if (disabled) keepAnAdmin(x, { role: x.role, disabled: true });
+      x.disabled = disabled;
+      return pub(x);
+    },
+    async removeUser(userId) {
+      needAdmin();
+      notSelf(userId, 'remove');
+      const x = findU(userId);
+      keepAnAdmin(x, null);
+      st.users = st.users.filter((y) => y.id !== userId);
+    },
 
     async listCandidates(f = {}) {
       need();

@@ -104,6 +104,28 @@ export const RESUME_TYPES: Record<string, string> = {
   docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
 };
 
+export const ROLES = ['admin', 'recruiter'] as const;
+export type Role = (typeof ROLES)[number];
+export const ROLE_LABEL: Record<Role, string> = { admin: 'Admin', recruiter: 'Recruiter' };
+export const PASSWORD_MIN = 10;
+
+/** One CRM user, as the admin sees it on the Users page. */
+export interface AppUser {
+  id: string; // auth user id
+  email: string;
+  role: Role;
+  disabled: boolean;
+  created_at: string; // ISO
+  last_sign_in_at: string | null; // ISO, null = never signed in
+}
+
+/** The signed-in user's own access. role null = signed in but not allowed (not listed, or disabled). */
+export interface Me {
+  id: string;
+  email: string;
+  role: Role | null;
+}
+
 /** Thrown by the api with a message that is safe to show the user. */
 export class ApiError extends Error {}
 
@@ -113,6 +135,16 @@ export interface Api {
   signIn(email: string, password: string): Promise<void>;
   signOut(): Promise<void>;
   onAuthChange(cb: (signedIn: boolean) => void): () => void;
+  me(): Promise<Me | null>; // null = signed out
+  changeMyPassword(newPassword: string): Promise<void>; // >= PASSWORD_MIN chars
+
+  // users (admin only; the server refuses everyone else)
+  listUsers(): Promise<AppUser[]>;
+  createUser(email: string, tempPassword: string, role: Role): Promise<AppUser>;
+  setUserRole(userId: string, role: Role): Promise<AppUser>;
+  resetUserPassword(userId: string, tempPassword: string): Promise<void>;
+  setUserDisabled(userId: string, disabled: boolean): Promise<AppUser>;
+  removeUser(userId: string): Promise<void>;
 
   // candidates
   listCandidates(f?: CandidateFilter): Promise<Candidate[]>;

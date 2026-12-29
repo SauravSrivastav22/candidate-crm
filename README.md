@@ -15,11 +15,15 @@ npm run build           # -> dist/
 ## Supabase
 - One-time setup for the owner: [SETUP_SUPABASE.md](SETUP_SUPABASE.md)
 - Schema, Row Level Security and storage policies: `supabase/schema.sql` (safe to re-run)
-- Local RLS test (throwaway Docker postgres, removed afterwards): `powershell -File supabase/test/run_rls_test.ps1`
+- Local RLS test (throwaway Docker postgres, removed afterwards; fresh install + upgrade from v1): `powershell -File supabase/test/run_rls_test.ps1`
 
 ## Security model
-- Only users listed in `public.app_admins` can read or write anything (RLS on every table and the `resumes` bucket).
-  Sign-ups are disabled; logged-out visitors get nothing.
+- Only active users listed in `public.app_users` (role `admin` or `recruiter`) can read or write anything
+  (RLS on every table and the `resumes` bucket). Sign-ups are disabled; logged-out visitors, unlisted accounts and
+  disabled users get nothing.
+- User management runs only in the `admin-users` Edge Function (`supabase/functions/admin-users/index.ts`): it checks
+  that the caller is an active admin and uses the service role server side. A database trigger keeps at least one
+  active admin.
 - The browser only ever gets the public anon/publishable key. The app and the build refuse a service_role / secret key.
 - Resumes are private; the app opens them with 60-second signed links.
 - CSV export neutralises spreadsheet formulas.

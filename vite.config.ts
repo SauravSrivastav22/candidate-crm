@@ -28,6 +28,11 @@ export default defineConfig(({ mode }) => {
     server: { host: "127.0.0.1", port: 5290, strictPort: true },
     preview: { host: "127.0.0.1" },
     build: { outDir: "dist", emptyOutDir: true, sourcemap: false },
-    test: { include: ["tests/unit/**/*.test.ts", "tests/unit/**/*.test.tsx"], environment: "node" },
+    test: {
+      include: ["tests/unit/**/*.test.ts", "tests/unit/**/*.test.tsx"],
+      environment: "node",
+      // the Edge Function (Deno) imports npm:@supabase/supabase-js@2; tests use the installed package
+      alias: { "npm:@supabase/supabase-js@2": "@supabase/supabase-js" },
+    },
   };
 });

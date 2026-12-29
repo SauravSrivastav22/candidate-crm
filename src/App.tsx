@@ -1,5 +1,5 @@
 // App shell: auth gate, top bar (desktop nav), bottom nav on phones, page switch.
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from './components/apiClient';
 import { ConfigError } from './lib/config';
 import { Link, navigate, useRoute } from './components/router';
@@ -13,6 +13,9 @@ import { Jobs } from './pages/Jobs';
 import { JobDetail } from './pages/JobDetail';
 import { FollowUps } from './pages/FollowUps';
 import { ImportCsv } from './pages/ImportCsv';
+import { Users } from './pages/Users';
+import { Account } from './pages/Account';
+import { ROLE_LABEL, type Role } from './lib/types';
 import type { Route } from './components/util';
 
 const NAV: { to: string; label: string; icon: string; match: Route['name'][] }[] = [
@@ -22,37 +25,73 @@ const NAV: { to: string; label: string; icon: string; match: Route['name'][] }[]
   { to: '/jobs', label: 'Jobs', icon: '💼', match: ['jobs', 'job', 'job-new'] },
   { to: '/followups', label: 'Follow-ups', icon: '⏰', match: ['followups'] },
 ];
+const USERS_NAV: (typeof NAV)[number] = { to: '/users', label: 'Users', icon: '🔑', match: ['users'] };
 
-type Auth = { state: 'checking' } | { state: 'out' } | { state: 'in'; email: string } | { state: 'config'; msg: string };
+type Auth =
+  | { state: 'checking' }
+  | { state: 'out' }
+  | { state: 'in'; email: string; role: Role }
+  | { state: 'noaccess'; email: string }
+  | { state: 'config'; msg: string };
+
+/** session() then me(): signed out -> out; signed in but no role (not listed / disabled) -> noaccess. */
+export async function resolveAuth(): Promise<Auth> {
+  try {
+    const s = await api.session();
+    if (!s) return { state: 'out' };
+    const me = await api.me();
+    if (!me) return { state: 'out' };
+    if (!me.role) return { state: 'noaccess', email: me.email || s.email };
+    return { state: 'in', email: me.email || s.email, role: me.role };
+  } catch (e) {
+    return e instanceof ConfigError ? { state: 'config', msg: e.message } : { state: 'out' };
+  }
+}
 
 export function App() {
   const route = useRoute();
   const [auth, setAuth] = useState<Auth>({ state: 'checking' });
+  const live = useRef(true);
+  const seq = useRef(0);
+
+  // Latest check wins (sign-in, auth events and session-ended checks can overlap).
+  const check = useCallback(async () => {
+    const n = ++seq.current;
+    const a = await resolveAuth();
+    if (live.current && n === seq.current) setAuth(a);
+  }, []);
 
   useEffect(() => {
-    let live = true;
-    const check = () =>
-      api.session().then(
-        (s) => live && setAuth(s ? { state: 'in', email: s.email } : { state: 'out' }),
-        (e) => live && setAuth(e instanceof ConfigError ? { state: 'config', msg: e.message } : { state: 'out' }),
-      );
+    live.current = true;
     void check();
     const off = api.onAuthChange(() => void check());
     // An api call said the session ended (e.g. a failed refresh): re-check; gone -> 'out' -> #/login.
     const onCheck = () => void check();
     window.addEventListener(SESSION_CHECK_EVENT, onCheck);
     return () => {
-      live = false;
+      live.current = false;
       off();
       window.removeEventListener(SESSION_CHECK_EVENT, onCheck);
     };
-  }, []);
+  }, [check]);
 
-  // Signed out: only the login page. Signed in: never the login page.
+  const isAdmin = auth.state === 'in' && auth.role === 'admin';
+
+  // Signed out: only the login page. Signed in: never the login page. Users page: admins only.
   useEffect(() => {
     if (auth.state === 'out' && route.name !== 'login') navigate('/login', true);
     if (auth.state === 'in' && route.name === 'login') navigate('/', true);
-  }, [auth.state, route.name]);
+    if (auth.state === 'in' && route.name === 'users' && !isAdmin) navigate('/', true);
+  }, [auth.state, route.name, isAdmin]);
+
+  const signOut = async () => {
+    try {
+      await api.signOut();
+    } finally {
+      seq.current++;
+      setAuth({ state: 'out' });
+    }
+  };
 
   if (auth.state === 'checking') {
     return (
@@ -72,15 +111,46 @@ export function App() {
       </div>
     );
   }
-  if (auth.state === 'out') return <Login onSignedIn={(email) => setAuth({ state: 'in', email })} />;
+  if (auth.state === 'out') return <Login onSignedIn={() => void check()} />;
+  if (auth.state === 'noaccess') {
+    return (
+      <div className="center-screen">
+        <div className="card login" role="alert" data-testid="no-access">
+          <h1>No access</h1>
+          <p>Your account has no access to this CRM. Ask the admin.</p>
+          <p className="muted small" data-testid="no-access-email">
+            Signed in as {auth.email}
+          </p>
+          <button type="button" className="btn primary block" onClick={signOut} data-testid="sign-out">
+            Sign out
+          </button>
+        </div>
+      </div>
+    );
+  }
 
-  const signOut = async () => {
-    try {
-      await api.signOut();
-    } finally {
-      setAuth({ state: 'out' });
-    }
-  };
+  const nav = isAdmin ? [...NAV, USERS_NAV] : NAV;
+  const navLinks = (bottom: boolean) =>
+    nav.map((n) => (
+      <Link
+        key={n.to}
+        to={n.to}
+        className={n.match.includes(route.name) ? 'active' : ''}
+        aria-current={n.match.includes(route.name) ? 'page' : undefined}
+        data-testid={`nav-${n.to === '/' ? 'home' : n.to.slice(1)}`}
+      >
+        {bottom ? (
+          <>
+            <span className="ico" aria-hidden="true">
+              {n.icon}
+            </span>
+            <span>{n.label}</span>
+          </>
+        ) : (
+          n.label
+        )}
+      </Link>
+    ));
 
   return (
     <div className="app">
@@ -89,39 +159,33 @@ export function App() {
           Candidate CRM
         </Link>
         <nav className="topnav" aria-label="Main">
-          {NAV.map((n) => (
-            <Link key={n.to} to={n.to} className={n.match.includes(route.name) ? 'active' : ''} aria-current={n.match.includes(route.name) ? 'page' : undefined}>
-              {n.label}
-            </Link>
-          ))}
+          {navLinks(false)}
         </nav>
         <div className="who">
-          <span className="who-email" title={auth.email}>
+          <Link to="/account" className="who-email" data-testid="account-email">
             {auth.email}
+          </Link>
+          <span className="badge role-badge" data-testid="my-role" data-role={auth.role}>
+            {ROLE_LABEL[auth.role]}
           </span>
+          <Link to="/account" className="btn small ghost account-link" data-testid="account-link" aria-label="My account">
+            Account
+          </Link>
           <button type="button" className="btn small ghost" onClick={signOut} data-testid="sign-out">
             Sign out
           </button>
         </div>
       </header>
       <main className="main">
-        <Page route={route} />
+        <Page route={route} isAdmin={isAdmin} />
       </main>
-      <nav className="bottomnav" aria-label="Main">
-        {NAV.map((n) => (
-          <Link key={n.to} to={n.to} className={n.match.includes(route.name) ? 'active' : ''} aria-current={n.match.includes(route.name) ? 'page' : undefined}>
-            <span className="ico" aria-hidden="true">
-              {n.icon}
-            </span>
-            <span>{n.label}</span>
-          </Link>
-        ))}
+      <nav className="bottomnav" aria-label="Main" style={{ gridTemplateColumns: `repeat(${nav.length}, 1fr)` }}>
+        {navLinks(true)}
       </nav>
     </div>
   );
 }
-
-function Page({ route }: { route: Route }) {
+function Page({ route, isAdmin }: { route: Route; isAdmin: boolean }) {
   switch (route.name) {
     case 'dashboard':
       return <Dashboard />;
@@ -143,6 +207,10 @@ function Page({ route }: { route: Route }) {
       return <FollowUps />;
     case 'import':
       return <ImportCsv />;
+    case 'users':
+      return isAdmin ? <Users /> : null;
+    case 'account':
+      return <Account />;
     case 'login':
       return null;
     default:

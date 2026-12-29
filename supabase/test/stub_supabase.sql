@@ -1,7 +1,10 @@
 -- Minimal stand-in for the parts of Supabase that schema.sql relies on.
 -- Used ONLY by the local RLS test in a throwaway postgres container. Never run this on the real project.
-create role anon nologin;
-create role authenticated nologin;
+-- roles are cluster-wide; the runner uses two databases in one container
+do $$ begin
+  if not exists (select 1 from pg_roles where rolname = 'anon') then create role anon nologin; end if;
+  if not exists (select 1 from pg_roles where rolname = 'authenticated') then create role authenticated nologin; end if;
+end $$;
 grant usage on schema public to anon, authenticated;
 -- Supabase gives anon/authenticated full table rights by default; RLS + our revokes must still hold.
 alter default privileges in schema public grant all on tables to anon, authenticated;
